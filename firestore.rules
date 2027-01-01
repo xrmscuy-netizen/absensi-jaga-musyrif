@@ -1,0 +1,102 @@
+rules_version = '2';
+
+// ============================================================
+// FIRESTORE SECURITY RULES - ABSENSI JAGA MUSYRIF
+// Semua PENULISAN data hanya boleh lewat API server (Admin SDK).
+// Klien hanya boleh MEMBACA data sesuai perannya.
+// Terapkan di: Firebase Console > Firestore Database > Rules > Publish
+// ============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Dokumen akun pengguna sendiri (users/{uid})
+    function me() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActive() {
+      return signedIn() && me().status == 'aktif';
+    }
+
+    function isAdmin() {
+      return isActive() && me().role == 'admin';
+    }
+
+    // Daftar kamar yang menjadi tanggung jawab musyrif (disinkronkan server)
+    function myRooms() {
+      return me().managedRoomIds;
+    }
+
+    // ---------- users ----------
+    match /users/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // ---------- musyrif_profiles ----------
+    match /musyrif_profiles/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // ---------- rooms ----------
+    match /rooms/{id} {
+      allow read: if isActive();
+      allow create, update, delete: if false;
+    }
+
+    // ---------- students ----------
+    match /students/{id} {
+      allow read: if isAdmin() || (isActive() && resource.data.roomId in myRooms());
+      allow create, update, delete: if false;
+    }
+
+    // ---------- duty_schedules ----------
+    match /duty_schedules/{id} {
+      allow read: if isAdmin() || (isActive() && resource.data.musyrifId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    // ---------- attendance_records (absensi check-in/out musyrif) ----------
+    match /attendance_records/{id} {
+      allow read: if isAdmin() || (isActive() && resource.data.musyrifId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    // ---------- room_attendance (absensi santri per kamar) ----------
+    match /room_attendance/{id} {
+      allow read: if isAdmin() || (isActive() && resource.data.roomId in myRooms());
+      allow create, update, delete: if false;
+    }
+
+    // ---------- student_proposals ----------
+    match /student_proposals/{id} {
+      allow read: if isAdmin() || (isActive() && resource.data.proposedBy == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    // ---------- app_settings ----------
+    match /app_settings/{id} {
+      allow read: if isActive();
+      allow create, update, delete: if false;
+    }
+
+    // ---------- activity_logs ----------
+    match /activity_logs/{id} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // Default: tolak semua akses lain
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
