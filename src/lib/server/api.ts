@@ -5,7 +5,8 @@
 // ============================================================
 
 import { NextRequest } from 'next/server';
-import { aauth, adb, EnvAdminMissingError } from './firebaseAdmin';
+import { aauth, adb } from './firebaseAdmin';
+import { classifyAdminError, describeErrorForLog } from './firebaseErrors';
 import type { Role, UserStatus } from '../types';
 
 export interface Caller {
@@ -89,10 +90,17 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
     return await fn();
   } catch (e) {
     if (e instanceof ApiError) return fail(e.status, e.code, e.message, e.extra);
-    if (e instanceof EnvAdminMissingError) {
-      return fail(500, 'ENV_ADMIN_MISSING', 'Kredensial Firebase Admin belum diatur di server (FIREBASE_* environment).');
+    const adminError = classifyAdminError(e);
+    if (adminError) {
+      console.error('[API] admin error:', describeErrorForLog(e, adminError));
+      return fail(
+        adminError.status,
+        adminError.code,
+        adminError.message,
+        adminError.detail ? { detail: adminError.detail } : undefined
+      );
     }
-    console.error('[API]', e);
+    console.error('[API] unexpected error:', describeErrorForLog(e, null));
     return fail(500, 'SERVER_ERROR', 'Terjadi kesalahan pada server. Coba lagi beberapa saat.');
   }
 }
